@@ -21,6 +21,8 @@ public final class AgendaTest {
         OverlaySpec spec;
         OverlayFactory factory;
         CommandCallback pendingRead, appearanceRead;
+        CommandCallback alarmRead;
+        boolean alarmSupported, alarmBusy, enforceStartupBudget;
         boolean older;
         /** Plays KS 2026.10.39 and older, which ignore minAppVersion and refuse an event they do not know. */
         boolean noAppearance;
@@ -35,15 +37,31 @@ public final class AgendaTest {
         final Map<String, CommandCallback> commandCallbacks = new HashMap<>();
         /** Turns commands away the way KS does over its limits: it throws. */
         boolean commandsBusy;
+        int pendingRequests;
+        CommandCallback request(CommandCallback callback) {
+            if (!enforceStartupBudget) return callback;
+            if (pendingRequests == 8) throw new IllegalStateException("too_many_pending");
+            pendingRequests++;
+            return (ok, data, error) -> {
+                try { callback.onResult(ok, data, error); }
+                finally { pendingRequests--; }
+            };
+        }
         public void executeCommand(String command, Map<String, Object> arguments, CommandCallback callback) {
+            if (command.equals("getAlarmState")) {
+                assert subscriptions.contains("alarm.state");
+                if (alarmBusy) throw new IllegalStateException("too_many_pending");
+                alarmRead = request(callback);
+                return;
+            }
             if (command.equals("isScreensaverActive")) {
                 if (saverBusy) throw new IllegalStateException("At most 8 KS commands may be pending");
-                pendingRead = callback;
+                pendingRead = request(callback);
                 return;
             }
             if (command.equals("getScreensaverAppearance")) {
                 assert subscriptions.contains("screensaver.appearance") : "subscribe first, then read";
-                appearanceRead = callback;
+                appearanceRead = request(callback);
                 return;
             }
             if (commandsBusy) throw new IllegalStateException("At most 8 KS commands may be pending");
@@ -71,7 +89,7 @@ public final class AgendaTest {
             assert !haCalls.containsKey(calendar) : "a second read of " + calendar + " while one is out";
             // KS's limit. haCall and executeCommand share it; the screensaver read and the subscription are answered by then.
             if (haCalls.size() >= 8) throw new IllegalStateException("too_many_pending");
-            haCalls.put(calendar, callback);
+            haCalls.put(calendar, request(callback));
         }
         public void haSubscribe(String key, Map<String, Object> message, CommandCallback callback) {
             if (noHa) throw new UnsupportedOperationException("Home Assistant access is unavailable");
@@ -84,7 +102,7 @@ public final class AgendaTest {
                 listed = callback;
                 listKey = key;
             }
-            else subscribed = callback;
+            else subscribed = request(callback);
         }
         CommandCallback listed;
         /** The key of the latest calendar listing; each attempt has its own. */
@@ -113,6 +131,7 @@ public final class AgendaTest {
         }
         public void haUnsubscribe(String key) { haSubscriptions.remove(key); }
         public void subscribe(String event) {
+            if (event.equals("alarm.state") && !alarmSupported) throw new IllegalArgumentException("Unknown event");
             if (noAppearance && event.equals("screensaver.appearance")) throw new IllegalArgumentException("Unknown event: " + event);
             subscriptions.add(event);
         }
@@ -185,6 +204,7 @@ public final class AgendaTest {
     }
 
     public static void main(String[] args) {
+        kioskAlarms();
         eventFilters();
         // Parsing keeps good events, skips unusable ones and names untitled ones.
         Map<String, Object> noTitle = event(null, "2026-10-08T12:00:00-06:00", "2026-10-08T13:00:00-06:00");
@@ -1289,7 +1309,9 @@ public final class AgendaTest {
         Map<String, Object> dark = settings("view", "clock", "night", true, "textColor", 0xFFFF0000, "backgroundColor", 0xFF000000,
             "widgetsHidden", false, "nowPlaying", false);
         Map<String, Object> gone = settings("view", null, "night", false, "widgetsHidden", false, "nowPlaying", false);
+        host.alarmSupported = true;
         plugin.start(host, family());
+        host.alarmRead.onResult(true, settings("phase", "idle"), null);
         host.appearanceRead.onResult(true, dark, null);
         host.pendingRead.onResult(true, true, null);
         host.haCalls.remove("calendar.family").onResult(true, answer("calendar.family", appointment), null); // start's read
@@ -1320,25 +1342,113 @@ public final class AgendaTest {
 
         // An alarm showing on the screensaver hides it, and it comes back once KS says it still runs.
         Map<String, Object> clock = settings("view", "clock", "night", false, "widgetsHidden", false, "nowPlaying", false);
-        Map<String, Object> alarm = new HashMap<>(clock);
-        alarm.put("alarm", true);
         plugin.onEvent("ks.screensaver.appearance", clock);
-        plugin.onEvent("ks.screensaver.appearance", alarm);
+        plugin.onEvent("ks.alarm.state", settings("phase", "ringing"));
         assert host.calls.get(host.calls.size() - 1).equals("hide") && host.haSubscriptions.isEmpty();
-        plugin.onEvent("ks.screensaver.appearance", clock);
+        plugin.onEvent("ks.alarm.state", settings("phase", "idle"));
         assert host.calls.get(host.calls.size() - 1).equals("hide");
         host.pendingRead.onResult(true, true, null);
         assert host.calls.get(host.calls.size() - 1).equals("show") && host.haSubscriptions.contains("refresh");
         host.haCalls.remove("calendar.family").onResult(true, answer("calendar.family", appointment), null);
 
         // A retry waiting when the plugin stops sends nothing.
-        plugin.onEvent("ks.screensaver.appearance", alarm);
+        plugin.onEvent("ks.alarm.state", settings("phase", "ringing"));
         host.saverBusy = true;
-        plugin.onEvent("ks.screensaver.appearance", clock);
+        plugin.onEvent("ks.alarm.state", settings("phase", "idle"));
         host.saverBusy = false;
         PluginHost.CommandCallback before = host.pendingRead;
         plugin.stop();
         retries.remove(0).run();
         assert host.pendingRead == before && retries.isEmpty() : "no read after stop";
     }
+    static void kioskAlarms() {
+        Host host = new Host();
+        host.alarmSupported = true;
+        AgendaPlugin plugin = new AgendaPlugin();
+        List<Runnable> retries = new ArrayList<>();
+        plugin.later = (task, millis) -> retries.add(task);
+        plugin.start(host, family());
+        Map<String, Object> appointment = event("Dentist", "2099-10-08T15:00:00-06:00", "2099-10-08T16:00:00-06:00");
+        host.haCalls.remove("calendar.family").onResult(true, answer("calendar.family", appointment), null);
+        host.pendingRead.onResult(false, null, "timeout");
+        assert retries.size() == 1;
+        retries.remove(0).run();
+        host.pendingRead.onResult(true, true, null);
+        assert host.calls.isEmpty() : "keep an already ringing alarm clear before its snapshot arrives";
+        assert host.status.equals("Waiting for Kiosk Satellite to report its alarm state.");
+        host.alarmRead.onResult(true, settings("phase", "ringing"), null);
+        assert host.calls.isEmpty() : "a ringing startup snapshot suppresses normal cards";
+        plugin.execute("preview", Collections.emptyMap());
+        assert host.calls.contains("show");
+        plugin.execute("endPreview", Collections.emptyMap());
+        assert host.calls.get(host.calls.size() - 1).equals("hide");
+        plugin.onEvent("ks.alarm.state", settings("phase", "snoozed"));
+        PluginHost.CommandCallback snooze = host.pendingRead;
+        plugin.onEvent("ks.alarm.state", settings("phase", "sunrise"));
+        snooze.onResult(true, true, null);
+        int hidden = host.calls.size();
+        plugin.onEvent("ks.alarm.state", settings("phase", "ringing"));
+        plugin.onEvent("ks.screensaver.appearance", settings("view", "clock"));
+        assert host.calls.size() == hidden && host.calls.get(hidden - 1).equals("hide");
+        plugin.onEvent("ks.screensaver.appearance", settings("view", "clock", "nowPlaying", true));
+        plugin.onEvent("ks.alarm.state", settings("phase", "idle"));
+        assert host.calls.size() == hidden && host.pendingRead == snooze : "player still owns the screen";
+        plugin.onEvent("ks.screensaver.appearance", settings("view", "clock"));
+        host.pendingRead.onResult(false, null, "timeout");
+        assert host.calls.size() == hidden && retries.size() == 1;
+        retries.remove(0).run();
+        host.pendingRead.onResult(true, true, null);
+        assert host.calls.get(host.calls.size() - 1).equals("show");
+        plugin.stop();
+
+        Host late = new Host();
+        late.alarmSupported = true;
+        late.alarmBusy = true;
+        AgendaPlugin racing = new AgendaPlugin();
+        racing.later = (task, millis) -> retries.add(task);
+        racing.start(late, family());
+        assert retries.size() == 1 && late.alarmRead == null;
+        late.alarmBusy = false;
+        retries.remove(0).run();
+        late.alarmRead.onResult(false, null, "timeout");
+        assert retries.size() == 1;
+        retries.remove(0).run();
+        racing.onEvent("ks.alarm.state", settings("phase", "sunrise"));
+        late.alarmRead.onResult(true, settings("phase", "idle"), null);
+        racing.onEvent("ks.screensaver.state", settings("active", true));
+        late.haCalls.remove("calendar.family").onResult(true, answer("calendar.family", appointment), null);
+        assert late.calls.isEmpty() && retries.isEmpty() : "the older snapshot cannot clear sunrise";
+        racing.stop();
+
+        // The alarm ends before the startup screensaver snapshot returns.
+        Host releasing = new Host();
+        releasing.alarmSupported = true;
+        AgendaPlugin release = new AgendaPlugin();
+        release.start(releasing, family());
+        releasing.haCalls.remove("calendar.family").onResult(true, answer("calendar.family", appointment), null);
+        PluginHost.CommandCallback startup = releasing.pendingRead;
+        releasing.alarmRead.onResult(true, settings("phase", "ringing"), null);
+        release.onEvent("ks.alarm.state", settings("phase", "idle"));
+        assert releasing.pendingRead != startup : "a fresh read must confirm the alarm's screensaver is still running";
+        startup.onResult(true, true, null);
+        releasing.pendingRead.onResult(true, false, null);
+        assert releasing.calls.isEmpty() : "the startup snapshot cannot restore the card on the dashboard";
+        release.stop();
+
+        // Appearance + screensaver + six calendars fill KS before the alarm read gets its turn.
+        Host full = new Host();
+        full.alarmSupported = true;
+        full.enforceStartupBudget = true;
+        AgendaPlugin six = new AgendaPlugin();
+        six.later = (task, millis) -> retries.add(task);
+        List<Object> calendars = new ArrayList<>();
+        for (int i = 0; i < 6; i++) calendars.add(settings("calendar", "calendar.c" + i));
+        six.start(full, settings("calendars", calendars));
+        assert full.pendingRequests == 8 && full.haCalls.size() == 6 && full.alarmRead == null && retries.size() == 1;
+        full.haCalls.remove("calendar.c0").onResult(true, answer("calendar.c0"), null);
+        retries.remove(0).run();
+        assert full.pendingRequests == 8 && full.alarmRead != null && retries.isEmpty();
+        six.stop();
+    }
+
 }

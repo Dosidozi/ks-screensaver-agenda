@@ -62,18 +62,21 @@ public final class AgendaPlugin implements KioskPlugin {
     /** Volatile for the hold's retry, which checks it on the main thread; everything else runs on KS's plugin worker. */
     private volatile boolean alive;
     private AgendaSettings settings;
-    private int saverRevision;
+    private volatile int saverRevision;
     private int appearanceRevision;
+    private volatile boolean awaitingAlarm;
+    private boolean alarmActive;
     /** [text, background] while the Clock shows its Night colors, else null. */
     private int[] night;
-    /** The Clock is cleared, the screen is blanked, or Now Playing or an alarm occupies it: the card hides too. */
+    /** The appearance hides widgets, blanks the screen or shows Now Playing. */
     private boolean cleared;
     /** Hidden while KS says whether the screensaver still runs, after whatever cleared the card let go or the view went. */
     private boolean held;
     /** The last appearance had a view, so a null view next means the screensaver is ending or turning Dim. */
     private boolean viewed;
     private int[] shownNight;
-    private boolean saverActive;
+    /** Null until KS answers or sends the first screensaver state. */
+    private Boolean saverActive;
     private boolean previewing;
     private boolean noHomeAssistant;
     /** Whether the card can show, with the screensaver or a preview, as follow last saw it. */
@@ -125,8 +128,12 @@ public final class AgendaPlugin implements KioskPlugin {
         alive = true;
         settings = AgendaSettings.parse(values);
         host.subscribe(SAVER_EVENT);
-        // The appearance read goes first: KS answers it at once, so its slot is free before the screensaver answer
-        // subscribes the refresh trigger, and start's eight requests (with six calendars) never fill KS's budget.
+        try {
+            host.subscribe("alarm.state");
+            awaitingAlarm = true;
+        } catch (IllegalArgumentException olderHost) {
+            // KS before 2026.11.30 has no alarm events.
+        }
         try {
             host.subscribe(APPEARANCE_EVENT);
             final int seen = appearanceRevision;
@@ -137,17 +144,40 @@ public final class AgendaPlugin implements KioskPlugin {
         } catch (IllegalArgumentException olderHost) {
             // KS 2026.10.39 and older ignore minAppVersion and know no such event: the card keeps its own colors.
         }
-        final int revision = saverRevision;
-        host.executeCommand("isScreensaverActive", Collections.<String, Object>emptyMap(), (ok, data, error) -> {
-            // An event that arrived after the read was sent is newer, so it wins.
-            if (!alive || revision != saverRevision) return;
-            if (ok) {
-                saverActive = Boolean.TRUE.equals(data);
-                refresh();
-            }
-        });
+        ask(host, saverRevision, 0);
         fetch(true);
+        // Six calendar reads and two KS commands can already occupy all eight slots.
+        readAlarm(host, 1);
         refresh();
+    }
+
+    private void readAlarm(final PluginHost host, final int delaySeconds) {
+        if (!alive || !awaitingAlarm) return;
+        try {
+            host.executeCommand("getAlarmState", Collections.<String, Object>emptyMap(), (ok, data, error) -> {
+                if (!alive || !awaitingAlarm) return; // An event already supplied a newer phase.
+                if (ok && data instanceof Map && alarm(((Map<?, ?>) data).get("phase"))) return;
+                retryAlarm(host, delaySeconds);
+            });
+        } catch (IllegalStateException busy) {
+            retryAlarm(host, delaySeconds);
+        }
+    }
+
+    private void retryAlarm(PluginHost host, int delaySeconds) {
+        later.run(() -> readAlarm(host, Math.min(30, delaySeconds * 2)), delaySeconds * 1000L);
+    }
+
+    private boolean alarm(Object phase) {
+        boolean active = "sunrise".equals(phase) || "ringing".equals(phase);
+        if (!active && !"snoozed".equals(phase) && !"idle".equals(phase)) return false;
+        if (awaitingAlarm || active != alarmActive) {
+            boolean wasActive = alarmActive;
+            awaitingAlarm = false;
+            alarmActive = active;
+            visibility(wasActive);
+        }
+        return true;
     }
 
     private void appearance(Map<?, ?> appearance) {
@@ -155,39 +185,48 @@ public final class AgendaPlugin implements KioskPlugin {
         Object view = appearance.get("view");
         viewed = view != null;
         night = night(appearance);
-        // shortcut: KS through 2026.11.9 omits nowPlaying, and KS reports no alarm yet; hide over the player and an alarm
-        // once KS supplies those flags.
         cleared = Boolean.TRUE.equals(appearance.get("widgetsHidden")) || "blank".equals(view)
-            || Boolean.TRUE.equals(appearance.get("nowPlaying")) || Boolean.TRUE.equals(appearance.get("alarm"));
-        // KS undoes what hid the card, and clears the view, a few steps before it says the screensaver ended: a
-        // dismissed face loses its view and its night colors, and Now Playing ending its own session drops nowPlaying
-        // while the view still shows. A Dim screensaver has no view either. So whenever the card would come back or the
-        // view goes, it stays hidden until KS answers whether the screensaver still runs; each appearance in the
-        // meantime asks again, and only the latest answer counts.
-        held = !cleared && saverActive && (wasCleared || held || (wasViewed && view == null));
-        if (held) ask(host, saverRevision, appearanceRevision, 0);
+            || Boolean.TRUE.equals(appearance.get("nowPlaying"));
+        visibility(wasCleared || (wasViewed && view == null));
+    }
+
+    private void visibility(boolean confirmSaver) {
+        // KS can clear its face or end an alarm just before announcing the screensaver has ended.
+        if (held || confirmSaver) {
+            saverRevision++;
+            held = !alarmActive && !cleared && !Boolean.FALSE.equals(saverActive);
+            if (held) ask(host, saverRevision, 0);
+        }
         refresh();
     }
 
     /**
-     * Asks KS whether the screensaver still runs, for the hold. KS refuses while the plugin's own requests fill its
+     * Reads the screensaver state at startup or before restoring cards. KS refuses while the plugin's own requests fill its
      * budget. Each of those answers or times out within 30 seconds (Home Assistant calls; KS commands within 10) and
      * frees its slot once its callback has run, so retries a second apart get through. After 40 the card waits for KS's next screensaver event. A retry only sends the read; its answer comes on the worker.
      */
-    private void ask(final PluginHost host, final int revision, final int seen, final int attempt) {
+    private void ask(final PluginHost host, final int revision, final int attempt) {
         try {
             host.executeCommand("isScreensaverActive", Collections.<String, Object>emptyMap(), (ok, data, error) -> {
-                // A newer state event has decided, or a newer appearance asked again.
-                if (!alive || revision != saverRevision || seen != appearanceRevision) return;
-                if (ok) saverActive = Boolean.TRUE.equals(data);
+                // A new event or confirmation supersedes this read.
+                if (!alive || revision != saverRevision) return;
+                if (!ok || !(data instanceof Boolean)) {
+                    retrySaver(host, revision, attempt);
+                    return;
+                }
+                saverActive = Boolean.TRUE.equals(data);
                 held = false;
                 refresh();
             });
         } catch (IllegalStateException busy) {
-            if (attempt < 40) later.run(() -> {
-                if (alive) ask(host, revision, seen, attempt + 1);
-            }, 1_000);
+            retrySaver(host, revision, attempt);
         }
+    }
+
+    private void retrySaver(PluginHost host, int revision, int attempt) {
+        if (attempt < 40) later.run(() -> {
+            if (alive && revision == saverRevision) ask(host, revision, attempt + 1);
+        }, 1_000);
     }
 
 
@@ -232,6 +271,8 @@ public final class AgendaPlugin implements KioskPlugin {
         } else if (event.equals("ks." + APPEARANCE_EVENT)) {
             appearanceRevision++;
             appearance(payload);
+        } else if (event.equals("ks.alarm.state")) {
+            alarm(payload.get("phase"));
         } else if (event.equals("ks.ha.subscription." + REFRESH)) {
             Object type = payload.get("type");
             if ("ended".equals(type)) {
@@ -518,7 +559,7 @@ public final class AgendaPlugin implements KioskPlugin {
     private void refresh() {
         if (!alive || host == null) return;
         // Hidden faces and Now Playing need no card or refresh; Show preview still does.
-        boolean showing = saverActive && !cleared && !held || previewing;
+        boolean showing = Boolean.TRUE.equals(saverActive) && !cleared && !awaitingAlarm && !alarmActive && !held || previewing;
         follow(showing);
         // The empty message needs an answer from every calendar, none failed, covering the window shown now. The card
         // checks the coverage again each minute, since midnight moves the window before any refresh runs.
@@ -671,6 +712,8 @@ public final class AgendaPlugin implements KioskPlugin {
                 text.append(error.getKey()).append(tooLarge ? " has more event detail than fits. Lower Days ahead." : ": " + error.getValue() + ".");
             }
             host.status(text.toString(), true);
+        } else if (awaitingAlarm && Boolean.TRUE.equals(saverActive) && !previewing) {
+            host.status("Waiting for Kiosk Satellite to report its alarm state.", false);
         } else if (fetched.isEmpty()) {
             host.status("Reading calendars.", false);
         } else {

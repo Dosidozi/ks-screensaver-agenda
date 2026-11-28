@@ -53,8 +53,8 @@ adb shell 'getprop ro.product.device; getprop ro.build.version.release; getprop 
 - **Auto-refresh needs an admin Home Assistant user.** Home Assistant only lets admin users subscribe to triggers. If Kiosk Satellite signs in as a non-admin user, the plugin's status says "Auto-refresh stopped", and the card updates only when the screensaver or preview starts or a calendar setting changes.
 - **It shows one native overlay** while the screensaver runs and hides it when the screensaver ends.
 - **It hides during Now Playing** when KS supplies the visibility flag described above, including while a paused player remains on screen or the player shares the screen. Background playback alone does not hide the agenda. Its refresh trigger stops while hidden and resumes with a calendar read when the player closes. **Show preview** still shows the card.
-- **An alarm ringing on the Clock screensaver is not covered yet.** KS draws its Snooze and Stop buttons inside the Clock, under plugin overlays, and does not tell plugins about it. The card hides for an `alarm` field in the screensaver appearance, which the proposed KS change in `upstream/` adds; until KS ships one, place the card clear of the buttons.
-- **A tap wakes the kiosk, or opens something.** By default the card is visual only (`touchable(false)`), so a tap on it wakes the kiosk like a tap anywhere else. With **When tapped**, a tap on the card opens Kiosk Satellite's calendar or an app from **App Launcher > Apps** instead; taps elsewhere still wake the kiosk. Back does not close it.
+- **Alarms.** On KS 2026.11.30 or later, the agenda hides during the kiosk alarm’s sunrise and ringing phases. Snooze or Stop lets it return when the screensaver is still active, unless KS reports hidden widgets, a blank screen or Now Playing. If the first alarm read fails, the plugin reports that it is waiting and retries until KS supplies a phase. **Show preview** overrides this. On earlier KS versions, keep the agenda clear of the alarm controls. KS does not report when **Skip** appears before an alarm on the Clock or Weather Mood face. Position the card clear of **Skip** if you use it. KS 2026.11.36 also does not report the Black screensaver’s **Hide all extras** setting.
+- **Taps.** By default taps pass through the agenda to KS. With **When tapped**, a tap on the card can open KS’s calendar or a selected launcher app. Taps outside the card follow KS’s dismissal settings. With **Only chosen people dismiss it** enabled, an outside tap leaves the screensaver up.
 - **It stays current on its own.** The card redraws on each minute, so countdowns and finished events stay right between reads.
 - **It dims with the Clock at night.** While the Clock screensaver shows its Night colors, the card's white text, icons and every calendar's color take the night text color, on glass in the Flip style's card color or the night background, at the same **Background opacity**. White and the calendar colors come back when night ends. If the Clock's **Hide widgets and At a Glance** clears its face at night, or the screen is blanked (Night mode's black screen-off, or the screen-off timer), the card hides too and stops its refresh trigger, then reads the calendars again when the widgets or the screen come back; **Show preview** still shows it.
 
@@ -116,7 +116,7 @@ Filters apply to the screensaver and preview, before **Maximum events**, so hidd
 
 ## Data and privacy
 
-The plugin talks only to your Home Assistant, through Kiosk Satellite's existing connection and account. While its settings page is open, it renders one template that lists your calendar entities for the Calendar picker. It sends `calendar.get_events` for the calendars you list and, while the screensaver or preview shows, one `time_pattern` trigger subscription for the 10-minute refresh. It makes no network connections of its own, stores nothing outside Kiosk Satellite's plugin settings, and sends no data anywhere else.
+The plugin reads the alarm phase locally from KS. It uses the existing KS connection and account for Home Assistant. While its settings page is open, it renders one template that lists your calendar entities for the Calendar picker. It sends `calendar.get_events` for the calendars you list and, while the screensaver or preview shows, one `time_pattern` trigger subscription for the 10-minute refresh. It makes no network connections of its own, stores nothing outside Kiosk Satellite's plugin settings, and sends no data anywhere else.
 
 **Hide events only affects this plugin's card and preview.** Home Assistant still sends the full calendar answers, which stay in memory so changing a filter can restore events. Filters do not reduce KS's 32 KB answer limit. Kiosk Satellite's own calendar, including the calendar opened by **When tapped**, and other dashboards can still show those events.
 
@@ -137,6 +137,12 @@ python3 tools/build.py --android-platform 35
 ```
 
 For testing a local build, install `dist/screensaver-agenda-<version>.zip` with **Plugin Manager > Developer Tools > Install from ZIP**, on the kiosk or in the remote admin. Then enable it.
+
+### Checks on a device for 2.7.3
+
+- With preview off on KS 2026.11.30 or later, enable the plugin while a test alarm is already ringing. The alarm controls should remain visible and tappable. Snooze, let it ring again and stop it. Check that the cards return only when the screensaver is still active and otherwise allows them. Repeat with sunrise enabled and with the Clock’s night widgets hidden.
+- During a test alarm, start and end **Show preview**. Only the explicit preview should put cards over the alarm.
+- Compare an outside tap with **Only chosen people dismiss it** off and on (KS 2026.11.32+). With the lock on and no chosen person present, an outside tap must leave the screensaver up. Check both a pass-through agenda and one set to open the calendar. Record how KS handles the calendar action while locked.
 
 ### Checks on a device for 2.7.1
 
