@@ -29,7 +29,7 @@ Then open the plugin's settings and add your calendars under **Calendars**.
 
 If this plugin is useful to you, you can support its development here:
 
-[![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=N34GTJYSF8WDW)
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/jtscott) [![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=N34GTJYSF8WDW)
 
 ## Requirements
 
@@ -167,4 +167,4 @@ For testing a local build, install `dist/screensaver-agenda-<version>.zip` with 
 
 Releases are built by GitHub Actions: publishing a GitHub release tagged `vX.Y.Z` runs `.github/workflows/build.yml`, which tests, builds and attaches the manifest, ZIP and checksum. The tag sets the version.
 
-`sdk/` and `tools/` come from the official [kiosk-satellite-plugins](https://github.com/jxlarrea/kiosk-satellite-plugins) repository (Apache-2.0), last refreshed 2026-11-13. `tools/community_plugins.py` adds one change: it checks each DEX file's declared size and reads at most the 4 MB limit, so a small compressed JAR cannot expand in memory before it is refused. To refresh again, copy its `sdk/` and `tools/` over these, keep that change and its test, and set the test list in `tools/test.py` back to `agenda.ks.AgendaTest`.
+`sdk/` and `tools/` come from the official [kiosk-satellite-plugins](https://github.com/jxlarrea/kiosk-satellite-plugins) repository (Apache-2.0), last refreshed 2026-12-06. `tools/community_plugins.py` adds one change: it checks each DEX file's declared size and reads at most the 4 MB limit, so a small compressed JAR cannot expand in memory before it is refused. To refresh again, copy its `sdk/` and `tools/` over these, keep that change and its test, and set the test list in `tools/test.py` back to `agenda.ks.AgendaTest`.
