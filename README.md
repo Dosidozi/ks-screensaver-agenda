@@ -25,6 +25,12 @@ Or search for `Screensaver Agenda` in **Settings > Plugin Manager > Browse plugi
 
 Then open the plugin's settings and add your calendars under **Calendars**.
 
+## Support
+
+If this plugin is useful to you, you can support its development here:
+
+[![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=N34GTJYSF8WDW)
+
 ## Requirements
 
 > [!WARNING]
