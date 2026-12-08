@@ -186,7 +186,7 @@ public final class AgendaPlugin implements KioskPlugin {
         viewed = view != null;
         night = night(appearance);
         cleared = Boolean.TRUE.equals(appearance.get("widgetsHidden")) || "blank".equals(view)
-            || Boolean.TRUE.equals(appearance.get("nowPlaying"));
+            || "black".equals(view) || Boolean.TRUE.equals(appearance.get("nowPlaying"));
         visibility(wasCleared || (wasViewed && view == null));
     }
 
