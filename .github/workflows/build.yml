@@ -41,7 +41,19 @@ jobs:
           else
             python3 tools/build.py --android-platform 35
           fi
+      - name: Upload branch build for verification
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: screensaver-agenda-friz-build
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
+            dist/kiosk-satellite-plugin.json
+          if-no-files-found: error
+
       - name: Attach plugin assets to the release
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
