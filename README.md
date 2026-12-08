@@ -132,6 +132,8 @@ The plugin reads the alarm phase locally from KS. It uses the existing KS connec
 
 Needs JDK 17+, Python 3 and an Android SDK with platform 35 and build-tools.
 
+The fork's GitHub Actions workflow runs the tests and builds an installable ZIP on every push to `main`. Publishing a release tagged `vX.Y.Z` runs the same checks and attaches the ZIP, checksum and plugin manifest to that release.
+
 ```sh
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 export ANDROID_HOME=$HOME/Library/Android/sdk
