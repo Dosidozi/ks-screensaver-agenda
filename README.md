@@ -2,28 +2,25 @@
 
 ![The agenda card over a photo screensaver: three race weekend sessions across Saturday and Sunday, each with a date block, an accent bar, its time and a countdown](docs/screenshot.png)
 
-A [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) plugin that shows upcoming events from one or more Home Assistant calendars in a corner, along an edge or in the center of the screensaver, over the Immich slideshow or any other mode.
+
+> [!NOTE]
+> This is a personal fork of [jtscott/ks-screensaver-agenda](https://github.com/jtscott/ks-screensaver-agenda), retaining the upstream plugin's Apache-2.0 licence and attribution. The functional change is deliberately small: the agenda overlay now hides when Kiosk Satellite reports the `black` screensaver view, and returns when another view appears. The original plugin is unchanged.
+
+A [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) plugin that shows upcoming events from one or more Home Assistant calendars in a corner, along an edge or in the center of compatible screensaver views. This fork also hides the agenda on the dedicated Black screensaver, so the display stays completely blank.
 
 > [!NOTE]
 > This plugin was created with assistance from AI (Claude Code). Every change is tested and reviewed. See [Tested devices](#tested-devices) for the hardware it has run on.
 
 ## Installation
 
-### Community Plugins (Recommended)
-
-Screensaver Agenda is listed in [Community Plugins](https://kiosksatellite.com/plugins/). Use the button below to open it in your Kiosk Satellite and install it.
-
-[![Install in Kiosk Satellite](https://kiosksatellite.com/img/badges/plugin-add.svg)](https://kiosksatellite.com/redirect/plugin/?repository=jtscott/ks-screensaver-agenda)
-
-Or search for `Screensaver Agenda` in **Settings > Plugin Manager > Browse plugins** in Kiosk Satellite.
-
-### Manual
+This personal fork is not listed in the official Community Plugins catalogue. It has its own plugin ID (`screensaver-agenda-friz`), so it can be installed alongside the original without replacing it.
 
 1. Open **Settings > Plugin Manager** in Kiosk Satellite and turn on **Enable Plugins**.
-2. Choose **Add plugin**, paste `https://github.com/jtscott/ks-screensaver-agenda` and choose **Preview**.
-3. Review the plugin and choose **Trust and install**.
+2. Choose **Add plugin**, paste `https://github.com/Dosidozi/ks-screensaver-agenda` and choose **Preview**.
+3. Review **Screensaver Agenda (Black fix)** and choose **Trust and install**.
+4. Enable the fork and configure its calendars under **Calendars**.
 
-Then open the plugin's settings and add your calendars under **Calendars**.
+The fork has separate settings from the original plugin. Keep the original enabled while checking the fork; once the new version is working, disable the original. The original remains available as a rollback.
 
 ## Support
 
