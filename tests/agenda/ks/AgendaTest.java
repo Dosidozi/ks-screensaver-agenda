@@ -992,6 +992,20 @@ public final class AgendaTest {
         clearHost.pendingRead.onResult(true, true, null);
         assert clearHost.calls.get(clearHost.calls.size() - 1).equals("show") && !clearHost.haSubscriptions.isEmpty();
         clearHost.haCalls.remove("calendar.family").onResult(true, answer("calendar.family", dentist), null);
+
+        // The dedicated Black screensaver must hide the agenda even when other widgets are not hidden.
+        Map<String, Object> black = settings("view", "black", "night", false, "textColor", null,
+            "backgroundColor", null, "cardColor", null, "widgetsHidden", false, "nowPlaying", false);
+        clearing.onEvent("ks.screensaver.appearance", black);
+        assert clearHost.calls.get(clearHost.calls.size() - 1).equals("hide")
+            && clearHost.haSubscriptions.isEmpty() : "no agenda overlay on the Black screensaver";
+        clearing.onEvent("ks.screensaver.appearance", dark);
+        assert clearHost.calls.get(clearHost.calls.size() - 1).equals("hide") : "wait for KS to confirm the saver";
+        clearHost.pendingRead.onResult(true, true, null);
+        assert clearHost.calls.get(clearHost.calls.size() - 1).equals("show")
+            && !clearHost.haSubscriptions.isEmpty() : "agenda returns with the next screensaver view";
+        clearHost.haCalls.remove("calendar.family").onResult(true, answer("calendar.family", dentist), null);
+
         clearing.onEvent("ks.screensaver.appearance", blank);
         hiddenCalls = clearHost.calls.size();
         clearing.onEvent("ks.screensaver.appearance", gone);
