@@ -1,4 +1,4 @@
-# Screensaver Agenda
+# Screensaver Agenda (Black fix)
 
 ![The agenda card over a photo screensaver: three race weekend sessions across Saturday and Sunday, each with a date block, an accent bar, its time and a countdown](docs/screenshot.png)
 
@@ -9,7 +9,7 @@
 A [Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) plugin that shows upcoming events from one or more Home Assistant calendars in a corner, along an edge or in the center of compatible screensaver views. This fork also hides the agenda on the dedicated Black screensaver, so the display stays completely blank.
 
 > [!NOTE]
-> This plugin was created with assistance from AI (Claude Code). Every change is tested and reviewed. See [Tested devices](#tested-devices) for the hardware it has run on.
+> The upstream plugin was created with assistance from AI (Claude Code). This fork keeps the upstream implementation and adds the small Black-screensaver visibility fix described above. See [Tested devices](#tested-devices) for the upstream hardware testing.
 
 ## Installation
 
